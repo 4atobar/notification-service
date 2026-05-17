@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+
+    <php>
+        <env name="APP_ENV"              value="testing"/>
+        <env name="APP_KEY"              value="base64:dGVzdGtleXRlc3RrZXl0ZXN0a2V5dGVzdGtleXQ="/>
+        <env name="APP_DEBUG"            value="true"/>
+        <env name="LOG_CHANNEL"          value="stderr"/>
+
+        <!-- Реальный PostgreSQL в интеграционных тестах -->
+        <env name="DB_CONNECTION"        value="pgsql"/>
+        <env name="DB_HOST"              value="postgres"/>
+        <env name="DB_PORT"              value="5432"/>
+        <env name="DB_DATABASE"          value="notifications_test"/>
+        <env name="DB_USERNAME"          value="notify"/>
+        <env name="DB_PASSWORD"          value="notify"/>
+
+        <!-- Синхронная очередь: job'ы выполняются inline, статус в БД проверяется сразу -->
+        <env name="QUEUE_CONNECTION"     value="sync"/>
+
+        <!-- Redis для дедупликации, DB=2 изолирован от основного -->
+        <env name="REDIS_HOST"           value="redis"/>
+        <env name="REDIS_PORT"           value="6379"/>
+        <env name="REDIS_DB"             value="2"/>
+
+        <!-- Gateway: без задержек и случайных сбоев по умолчанию -->
+        <env name="GATEWAY_FAILURE_RATE"      value="0.0"/>
+        <env name="GATEWAY_SIMULATE_LATENCY"  value="false"/>
+
+        <!-- Короткий TTL дедупликации, чтобы тесты не мешали друг другу -->
+        <env name="DEDUP_TTL"            value="60"/>
+
+    </php>
+</phpunit>

@@ -1,0 +1,301 @@
+{
+  "info": {
+    "_postman_id": "notification-service-collection",
+    "name": "Notification Service API",
+    "description": "Полная коллекция запросов для Notification Service.\n\nБазовый URL: http://localhost:8000/api/v1\n\nSwagger UI: http://localhost:8000/api/docs",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000/api/v1"
+    },
+    {
+      "key": "campaign_id",
+      "value": ""
+    },
+    {
+      "key": "notification_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "url": "http://localhost:8000/health",
+            "description": "Возвращает 200 OK если сервис запущен и работает."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        {
+          "name": "Send Transactional SMS (bulk)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has campaign_id', () => pm.expect(body.campaign_id).to.be.a('string'));",
+                  "pm.collectionVariables.set('campaign_id', body.campaign_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/notifications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"sms\",\n  \"type\": \"transactional\",\n  \"message\": \"Your OTP code is 482910. Valid for 5 minutes.\",\n  \"subscriber_ids\": [\"user-001\", \"user-002\", \"user-003\"]\n}"
+            },
+            "description": "Ставит в очередь транзакционную SMS-рассылку с высоким приоритетом для 3 подписчиков.\n\nТранзакционные сообщения публикуются в очередь с priority=10 и обрабатываются раньше любых ожидающих маркетинговых сообщений.\n\nЗапрос идемпотентен — повторная отправка того же тела возвращает существующий campaign_id без повторной постановки в очередь."
+          }
+        },
+        {
+          "name": "Send Marketing Email (bulk)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/notifications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"email\",\n  \"type\": \"marketing\",\n  \"message\": \"Summer Sale — up to 50% off! Shop now at example.com\",\n  \"subscriber_ids\": [\"alice@example.com\", \"bob@example.com\", \"carol@example.com\"]\n}"
+            },
+            "description": "Ставит в очередь маркетинговую Email-рассылку с низким приоритетом (priority=1).\nМаркетинговые сообщения обрабатываются только после всех ожидающих транзакционных."
+          }
+        },
+        {
+          "name": "Send Idempotent Request (same body, expect same campaign_id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));",
+                  "const body = pm.response.json();",
+                  "const prev = pm.collectionVariables.get('campaign_id');",
+                  "if (prev) {",
+                  "  pm.test('Same campaign_id returned', () => pm.expect(body.campaign_id).to.equal(prev));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/notifications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"sms\",\n  \"type\": \"transactional\",\n  \"message\": \"Your OTP code is 482910. Valid for 5 minutes.\",\n  \"subscriber_ids\": [\"user-001\", \"user-002\", \"user-003\"]\n}"
+            },
+            "description": "Повторная отправка того же payload возвращает исходную кампанию — дубликаты уведомлений не создаются."
+          }
+        },
+        {
+          "name": "Send to Invalid Subscriber (triggers DISCARDED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/notifications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"sms\",\n  \"type\": \"transactional\",\n  \"message\": \"This will be discarded\",\n  \"subscriber_ids\": [\"000-invalid-number\"]\n}"
+            },
+            "description": "Subscriber ID начинающиеся с '000' или '999' считаются постоянно невалидными в заглушке SMS-шлюза. Уведомление будет немедленно переведено в статус DISCARDED без повторных попыток."
+          }
+        },
+        {
+          "name": "Get Notification Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has status field', () => pm.expect(['queued','sent','delivered','discarded']).to.include(body.status));",
+                  "pm.collectionVariables.set('notification_id', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/notifications/{{notification_id}}",
+            "description": "Возвращает текущий статус и временны́е метки доставки для одного уведомления.\n\nЗамените {{notification_id}} на реальный UUID из ответа на отправку или из истории подписчика."
+          }
+        },
+        {
+          "name": "Validation Error (missing channel)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Has errors.channel', () => pm.expect(pm.response.json().errors).to.have.property('channel'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/notifications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"transactional\",\n  \"message\": \"Missing channel field\",\n  \"subscriber_ids\": [\"user-1\"]\n}"
+            },
+            "description": "Демонстрирует валидацию: поле 'channel' обязательно. Возвращает 422 с детализацией ошибок по каждому полю."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subscribers",
+      "item": [
+        {
+          "name": "Get Subscriber Notification History",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has data array', () => pm.expect(body.data).to.be.an('array'));",
+                  "pm.test('Has meta', () => pm.expect(body.meta).to.have.property('total'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/subscribers/user-001/notifications",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subscribers",
+                "user-001",
+                "notifications"
+              ]
+            },
+            "description": "Возвращает все уведомления подписчика 'user-001', отсортированные от новых к старым.\nПоддерживает фильтрацию через параметры ?status= и ?channel=."
+          }
+        },
+        {
+          "name": "Get History — filtered by status=delivered",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/subscribers/user-001/notifications?status=delivered",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subscribers",
+                "user-001",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "delivered"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get History — filtered by channel=sms",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/subscribers/user-001/notifications?channel=sms",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subscribers",
+                "user-001",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "channel",
+                  "value": "sms"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get History — paginated (per_page=2)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/subscribers/user-001/notifications?per_page=2&page=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "subscribers",
+                "user-001",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "per_page",
+                  "value": "2"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

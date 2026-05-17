@@ -1,0 +1,161 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Сервисы:
+#   api      — Laravel HTTP-сервер
+#   worker   — Обработчик очереди RabbitMQ (одна очередь с x-max-priority=10)
+#   postgres — PostgreSQL 16
+#   rabbitmq — RabbitMQ 3.13
+#   redis    — Redis 7
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     notify
+      POSTGRES_PASSWORD: notify
+      POSTGRES_DB:       notifications
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notify -d notifications"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - ./docker/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ./docker/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    restart: unless-stopped
+    environment:
+      APP_ENV:    local
+      APP_DEBUG:  "true"
+      APP_KEY:    base64:dGVzdGtleXRlc3RrZXl0ZXN0a2V5dGVzdGtleXRlc3Q=
+      APP_URL:    http://localhost:8000
+
+      DB_CONNECTION: pgsql
+      DB_HOST:       postgres
+      DB_PORT:       5432
+      DB_DATABASE:   notifications
+      DB_USERNAME:   notify
+      DB_PASSWORD:   notify
+
+      QUEUE_CONNECTION:   rabbitmq
+      RABBITMQ_HOST:      rabbitmq
+      RABBITMQ_PORT:      5672
+      RABBITMQ_LOGIN:     guest
+      RABBITMQ_PASSWORD:  guest
+      RABBITMQ_VHOST:     /
+
+      REDIS_HOST:     redis
+      REDIS_PORT:     6379
+      REDIS_DB:       0
+      CACHE_DRIVER:   redis
+      SESSION_DRIVER: redis
+
+      DEDUP_TTL:                86400
+      GATEWAY_FAILURE_RATE:     "0.0"
+      GATEWAY_SIMULATE_LATENCY: "false"
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/var/www/html/docker/scripts/start-api.sh"]
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    restart: unless-stopped
+    environment:
+      APP_ENV:    local
+      APP_DEBUG:  "true"
+      APP_KEY:    base64:dGVzdGtleXRlc3RrZXl0ZXN0a2V5dGVzdGtleXRlc3Q=
+
+      DB_CONNECTION: pgsql
+      DB_HOST:       postgres
+      DB_PORT:       5432
+      DB_DATABASE:   notifications
+      DB_USERNAME:   notify
+      DB_PASSWORD:   notify
+
+      QUEUE_CONNECTION:   rabbitmq
+      RABBITMQ_HOST:      rabbitmq
+      RABBITMQ_PORT:      5672
+      RABBITMQ_LOGIN:     guest
+      RABBITMQ_PASSWORD:  guest
+      RABBITMQ_VHOST:     /
+
+      REDIS_HOST:     redis
+      REDIS_PORT:     6379
+      REDIS_DB:       0
+
+      DEDUP_TTL:                86400
+      GATEWAY_FAILURE_RATE:     "0.0"
+      GATEWAY_SIMULATE_LATENCY: "false"
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/var/www/html/docker/scripts/start-worker.sh"]
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  redis_data:

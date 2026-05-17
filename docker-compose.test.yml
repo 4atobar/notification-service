@@ -1,0 +1,53 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Тестовое окружение — изолированный запуск phpunit
+#
+# Запуск:
+#   docker-compose -f docker-compose.yml -f docker-compose.test.yml run --rm test
+#
+# Отличия от основного стека:
+#   - QUEUE_CONNECTION=sync  → job'ы выполняются inline (без RabbitMQ)
+#   - DB_DATABASE=notifications_test (отдельная БД)
+#   - REDIS_DB=2             → изолированный Redis namespace
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+  test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    environment:
+      APP_ENV:    testing
+      APP_KEY:    base64:dGVzdGtleXRlc3RrZXl0ZXN0a2V5dGVzdGtleXRlc3Q=
+      APP_DEBUG:  "true"
+
+      DB_CONNECTION: pgsql
+      DB_HOST:       postgres
+      DB_PORT:       5432
+      DB_DATABASE:   notifications_test
+      DB_USERNAME:   notify
+      DB_PASSWORD:   notify
+
+      # Sync-очередь: job'ы выполняются в рамках HTTP-запроса — RabbitMQ не нужен
+      QUEUE_CONNECTION: sync
+
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DB:   2
+
+      DEDUP_TTL:                60
+      GATEWAY_FAILURE_RATE:     "0.0"
+      GATEWAY_SIMULATE_LATENCY: "false"
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/var/www/html/docker/scripts/run-tests.sh"]
+    profiles:
+      - test
